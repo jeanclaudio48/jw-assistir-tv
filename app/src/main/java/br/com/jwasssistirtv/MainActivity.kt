@@ -5,20 +5,17 @@ import android.app.Activity
 import android.os.Bundle
 import android.view.View
 import android.view.KeyEvent
-import android.view.Gravity
 import android.graphics.Color
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebChromeClient
 import android.widget.FrameLayout
-import android.widget.ProgressBar
 
 class MainActivity : Activity() {
 
     private lateinit var webView: WebView
     private lateinit var rootLayout: FrameLayout
-    private lateinit var progress: ProgressBar
 
     private var customView: View? = null
     private var customViewCallback:
@@ -42,14 +39,12 @@ class MainActivity : Activity() {
 
         immersiveMode()
 
-        rootLayout = FrameLayout(this)
-        rootLayout.setBackgroundColor(Color.BLACK)
-
-        progress = ProgressBar(this).apply {
-            isIndeterminate = true
+        rootLayout = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
         }
 
         webView = WebView(this).apply {
+
             setBackgroundColor(Color.BLACK)
 
             settings.javaScriptEnabled = true
@@ -78,8 +73,6 @@ class MainActivity : Activity() {
                     url: String?
                 ) {
                     super.onPageFinished(view, url)
-
-                    progress.visibility = View.GONE
 
                     view?.evaluateJavascript(
                         autoPlayScript,
@@ -114,6 +107,7 @@ class MainActivity : Activity() {
                 }
 
                 override fun onHideCustomView() {
+
                     customView = null
 
                     setContentView(rootLayout)
@@ -131,15 +125,6 @@ class MainActivity : Activity() {
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        )
-
-        rootLayout.addView(
-            progress,
-            FrameLayout.LayoutParams(
-                64,
-                64,
-                Gravity.CENTER
             )
         )
 
