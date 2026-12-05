@@ -16,23 +16,12 @@ android {
         versionName = "1.0"
     }
 
-    // Configuração Java: JVM 17
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    // Configuração Kotlin: JVM 17
     kotlinOptions {
         jvmTarget = "17"
-    }
-
-    buildTypes {
-        debug {
-            minifyEnabled = false
-        }
-        release {
-            minifyEnabled = false
-        }
     }
 }
