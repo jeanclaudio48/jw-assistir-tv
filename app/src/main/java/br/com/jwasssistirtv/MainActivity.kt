@@ -10,6 +10,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebChromeClient
+import android.webkit.WebSettings
 import android.widget.FrameLayout
 
 class MainActivity : Activity() {
@@ -17,46 +18,54 @@ class MainActivity : Activity() {
     private lateinit var webView: WebView
     private lateinit var rootLayout: FrameLayout
 
-    private var customView: View? = null
-    private var customViewCallback:
-        WebChromeClient.CustomViewCallback? = null
+    private var fullscreenView: View? = null
+    private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
 
     private val homeUrl =
         "https://www.jw.org/pt/biblioteca/videos/"
 
-    private fun immersiveMode() {
+    @Suppress("DEPRECATION")
+    private fun hideSystemBars() {
         window.decorView.systemUiVisibility =
-            (View.SYSTEM_UI_FLAG_FULLSCREEN
-            or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-            or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-            or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-            or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-            or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
+            View.SYSTEM_UI_FLAG_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        immersiveMode()
+        window.statusBarColor = Color.BLACK
+        window.navigationBarColor = Color.BLACK
+        hideSystemBars()
 
         rootLayout = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
         }
 
-        webView = WebView(this).apply {
+        webView = WebView(this)
+
+        webView.apply {
 
             setBackgroundColor(Color.BLACK)
 
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.mediaPlaybackRequiresUserGesture = false
-            settings.loadsImagesAutomatically = true
-            settings.javaScriptCanOpenWindowsAutomatically = true
-            settings.setSupportMultipleWindows(false)
-            settings.useWideViewPort = true
-            settings.loadWithOverviewMode = true
-            settings.builtInZoomControls = false
-            settings.displayZoomControls = false
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                databaseEnabled = true
+                mediaPlaybackRequiresUserGesture = false
+                loadsImagesAutomatically = true
+                javaScriptCanOpenWindowsAutomatically = true
+                setSupportMultipleWindows(false)
+                useWideViewPort = true
+                loadWithOverviewMode = true
+                builtInZoomControls = false
+                displayZoomControls = false
+                cacheMode = WebSettings.LOAD_DEFAULT
+            }
 
             webViewClient = object : WebViewClient() {
 
@@ -74,10 +83,7 @@ class MainActivity : Activity() {
                 ) {
                     super.onPageFinished(view, url)
 
-                    view?.evaluateJavascript(
-                        autoPlayScript,
-                        null
-                    )
+                    view?.evaluateJavascript(autoPlayScript, null)
                 }
             }
 
@@ -87,15 +93,17 @@ class MainActivity : Activity() {
                     view: View,
                     callback: CustomViewCallback
                 ) {
-                    if (customView != null) {
+                    if (fullscreenView != null) {
                         callback.onCustomViewHidden()
                         return
                     }
 
-                    customView = view
-                    customViewCallback = callback
+                    fullscreenView = view
+                    fullscreenCallback = callback
 
-                    setContentView(
+                    rootLayout.removeAllViews()
+
+                    rootLayout.addView(
                         view,
                         FrameLayout.LayoutParams(
                             FrameLayout.LayoutParams.MATCH_PARENT,
@@ -103,19 +111,26 @@ class MainActivity : Activity() {
                         )
                     )
 
-                    immersiveMode()
+                    hideSystemBars()
                 }
 
                 override fun onHideCustomView() {
+                    fullscreenView = null
 
-                    customView = null
+                    rootLayout.removeAllViews()
 
-                    setContentView(rootLayout)
+                    rootLayout.addView(
+                        webView,
+                        FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.MATCH_PARENT
+                        )
+                    )
 
-                    customViewCallback?.onCustomViewHidden()
-                    customViewCallback = null
+                    fullscreenCallback?.onCustomViewHidden()
+                    fullscreenCallback = null
 
-                    immersiveMode()
+                    hideSystemBars()
                 }
             }
         }
@@ -130,11 +145,8 @@ class MainActivity : Activity() {
 
         setContentView(rootLayout)
 
-        if (savedInstanceState == null) {
-            webView.loadUrl(homeUrl)
-        } else {
-            webView.restoreState(savedInstanceState)
-        }
+        // Sempre começa diretamente na página de vídeos.
+        webView.loadUrl(homeUrl)
     }
 
     private val autoPlayScript = """
@@ -143,122 +155,79 @@ class MainActivity : Activity() {
             if (window.jwTvAutomationStarted) return;
             window.jwTvAutomationStarted = true;
 
-            let attempts = 0;
             let clicked = false;
 
-            function findAndClickPlay() {
+            function normalize(text) {
+                return (text || '')
+                    .replace(/\s+/g, ' ')
+                    .trim()
+                    .toLowerCase();
+            }
+
+            function findPlayButton() {
 
                 if (clicked) return;
 
                 const elements = Array.from(
                     document.querySelectorAll(
-                        'a, button, [role="button"]'
+                        'a, button, [role="button"], input[type="button"]'
                     )
                 );
 
                 const target = elements.find(function(el) {
 
-                    const text = (
+                    const text = normalize(
                         el.innerText ||
                         el.textContent ||
-                        ''
-                    ).replace(/\s+/g, ' ').trim();
+                        el.value ||
+                        el.getAttribute('aria-label')
+                    );
 
-                    return /assistir agora/i.test(text);
+                    return text.includes('assistir agora');
                 });
 
                 if (target) {
-
                     clicked = true;
                     target.click();
 
-                    console.log(
-                        'JW Assistir TV: botão acionado.'
-                    );
-
-                    return;
-                }
-
-                attempts++;
-
-                if (attempts >= 60) {
-                    clearInterval(searchTimer);
+                    console.log('JW TV: botão Assistir agora acionado.');
                 }
             }
 
-            const searchTimer = setInterval(
-                findAndClickPlay,
-                500
-            );
+            // Procura o botão assim que a página abre.
+            findPlayButton();
 
-            function monitorVideo() {
+            // Observa elementos que aparecem depois do carregamento.
+            const observer = new MutationObserver(function() {
+                findPlayButton();
+            });
 
-                const videos =
-                    document.querySelectorAll('video');
+            observer.observe(document.documentElement, {
+                childList: true,
+                subtree: true
+            });
 
-                videos.forEach(function(video) {
+            const timer = setInterval(function() {
 
-                    if (video.dataset.jwTvFullscreen) return;
+                findPlayButton();
 
-                    video.dataset.jwTvFullscreen = 'true';
+                if (clicked) {
+                    clearInterval(timer);
+                    observer.disconnect();
+                }
 
-                    function requestFullscreen() {
-
-                        if (video.paused) return;
-
-                        if (document.fullscreenElement) return;
-
-                        if (video.requestFullscreen) {
-
-                            video.requestFullscreen().catch(
-                                function(error) {
-                                    console.log(
-                                        'Tela cheia indisponível',
-                                        error
-                                    );
-                                }
-                            );
-                        }
-                    }
-
-                    video.addEventListener(
-                        'playing',
-                        function() {
-                            setTimeout(
-                                requestFullscreen,
-                                700
-                            );
-                        }
-                    );
-
-                    if (!video.paused) {
-                        setTimeout(
-                            requestFullscreen,
-                            700
-                        );
-                    }
-                });
-            }
-
-            setInterval(monitorVideo, 1000);
+            }, 500);
 
         })();
     """.trimIndent()
 
-    override fun onSaveInstanceState(outState: Bundle) {
-        webView.saveState(outState)
-        super.onSaveInstanceState(outState)
-    }
-
     override fun onBackPressed() {
 
-        if (customView != null) {
-
+        if (fullscreenView != null) {
             webView.evaluateJavascript(
-                "if(document.fullscreenElement) document.exitFullscreen();",
+                "if (document.fullscreenElement) document.exitFullscreen();",
                 null
             )
-
             return
         }
 
@@ -274,22 +243,33 @@ class MainActivity : Activity() {
         event: KeyEvent?
     ): Boolean {
 
-        if (
-            keyCode == KeyEvent.KEYCODE_BACK &&
-            customView == null &&
-            ::webView.isInitialized &&
-            webView.canGoBack()
-        ) {
-            webView.goBack()
-            return true
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+
+            if (fullscreenView != null) {
+                onBackPressed()
+                return true
+            }
+
+            if (::webView.isInitialized && webView.canGoBack()) {
+                webView.goBack()
+                return true
+            }
         }
 
         return super.onKeyDown(keyCode, event)
     }
 
-    override fun onDestroy() {
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
 
+        if (hasFocus) {
+            hideSystemBars()
+        }
+    }
+
+    override fun onDestroy() {
         if (::webView.isInitialized) {
+            webView.stopLoading()
             webView.destroy()
         }
 
