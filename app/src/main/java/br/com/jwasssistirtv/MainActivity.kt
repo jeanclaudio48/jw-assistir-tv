@@ -21,7 +21,8 @@ class MainActivity : Activity() {
     private lateinit var progress: ProgressBar
 
     private var customView: View? = null
-    private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+    private var customViewCallback:
+        WebChromeClient.CustomViewCallback? = null
 
     private val homeUrl =
         "https://www.jw.org/pt/biblioteca/videos/"
@@ -43,6 +44,10 @@ class MainActivity : Activity() {
 
         rootLayout = FrameLayout(this)
         rootLayout.setBackgroundColor(Color.BLACK)
+
+        progress = ProgressBar(this).apply {
+            isIndeterminate = true
+        }
 
         webView = WebView(this).apply {
             setBackgroundColor(Color.BLACK)
@@ -76,8 +81,10 @@ class MainActivity : Activity() {
 
                     progress.visibility = View.GONE
 
-                    // Procura e aciona o botão Assistir agora.
-                    view?.evaluateJavascript(autoPlayScript, null)
+                    view?.evaluateJavascript(
+                        autoPlayScript,
+                        null
+                    )
                 }
             }
 
@@ -107,7 +114,6 @@ class MainActivity : Activity() {
                 }
 
                 override fun onHideCustomView() {
-                    customView?.visibility = View.GONE
                     customView = null
 
                     setContentView(rootLayout)
@@ -118,10 +124,6 @@ class MainActivity : Activity() {
                     immersiveMode()
                 }
             }
-        }
-
-        progress = ProgressBar(this).apply {
-            isIndeterminate = true
         }
 
         rootLayout.addView(
@@ -150,9 +152,9 @@ class MainActivity : Activity() {
         }
     }
 
-    // Código executado dentro da página JW.ORG.
     private val autoPlayScript = """
         (function() {
+
             if (window.jwTvAutomationStarted) return;
             window.jwTvAutomationStarted = true;
 
@@ -160,6 +162,7 @@ class MainActivity : Activity() {
             let clicked = false;
 
             function findAndClickPlay() {
+
                 if (clicked) return;
 
                 const elements = Array.from(
@@ -169,20 +172,23 @@ class MainActivity : Activity() {
                 );
 
                 const target = elements.find(function(el) {
+
                     const text = (
-                        el.innerText || el.textContent || ''
+                        el.innerText ||
+                        el.textContent ||
+                        ''
                     ).replace(/\s+/g, ' ').trim();
 
                     return /assistir agora/i.test(text);
                 });
 
                 if (target) {
-                    clicked = true;
 
+                    clicked = true;
                     target.click();
 
                     console.log(
-                        'JW Assistir TV: botão Assistir agora acionado.'
+                        'JW Assistir TV: botão acionado.'
                     );
 
                     return;
@@ -200,26 +206,29 @@ class MainActivity : Activity() {
                 500
             );
 
-            // Detecta o vídeo e solicita tela cheia
-            // assim que a reprodução começar.
             function monitorVideo() {
-                const videos = document.querySelectorAll('video');
+
+                const videos =
+                    document.querySelectorAll('video');
 
                 videos.forEach(function(video) {
+
                     if (video.dataset.jwTvFullscreen) return;
 
                     video.dataset.jwTvFullscreen = 'true';
 
                     function requestFullscreen() {
+
                         if (video.paused) return;
 
                         if (document.fullscreenElement) return;
 
                         if (video.requestFullscreen) {
+
                             video.requestFullscreen().catch(
                                 function(error) {
                                     console.log(
-                                        'Tela cheia automática indisponível',
+                                        'Tela cheia indisponível',
                                         error
                                     );
                                 }
@@ -230,12 +239,18 @@ class MainActivity : Activity() {
                     video.addEventListener(
                         'playing',
                         function() {
-                            setTimeout(requestFullscreen, 700);
+                            setTimeout(
+                                requestFullscreen,
+                                700
+                            );
                         }
                     );
 
                     if (!video.paused) {
-                        setTimeout(requestFullscreen, 700);
+                        setTimeout(
+                            requestFullscreen,
+                            700
+                        );
                     }
                 });
             }
@@ -251,11 +266,14 @@ class MainActivity : Activity() {
     }
 
     override fun onBackPressed() {
+
         if (customView != null) {
+
             webView.evaluateJavascript(
                 "if(document.fullscreenElement) document.exitFullscreen();",
                 null
             )
+
             return
         }
 
@@ -270,6 +288,7 @@ class MainActivity : Activity() {
         keyCode: Int,
         event: KeyEvent?
     ): Boolean {
+
         if (
             keyCode == KeyEvent.KEYCODE_BACK &&
             customView == null &&
@@ -284,6 +303,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+
         if (::webView.isInitialized) {
             webView.destroy()
         }
