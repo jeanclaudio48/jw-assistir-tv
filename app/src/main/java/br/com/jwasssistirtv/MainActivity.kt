@@ -2,15 +2,17 @@
 package br.com.jwasssistirtv
 
 import android.app.Activity
-import android.os.Bundle
-import android.view.View
-import android.view.KeyEvent
 import android.graphics.Color
+import android.os.Bundle
+import android.view.KeyEvent
+import android.view.View
+import android.view.WindowManager
+import android.webkit.ConsoleMessage
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebChromeClient
-import android.webkit.WebSettings
 import android.widget.FrameLayout
 
 class MainActivity : Activity() {
@@ -25,7 +27,13 @@ class MainActivity : Activity() {
         "https://www.jw.org/pt/biblioteca/videos/"
 
     @Suppress("DEPRECATION")
-    private fun hideSystemBars() {
+    private fun activateFullscreen() {
+
+        window.setFlags(
+            WindowManager.LayoutParams.FLAG_FULLSCREEN,
+            WindowManager.LayoutParams.FLAG_FULLSCREEN
+        )
+
         window.decorView.systemUiVisibility =
             View.SYSTEM_UI_FLAG_FULLSCREEN or
             View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
@@ -38,9 +46,9 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        window.statusBarColor = Color.BLACK
-        window.navigationBarColor = Color.BLACK
-        hideSystemBars()
+        window.setBackgroundDrawableResource(android.R.color.black)
+
+        activateFullscreen()
 
         rootLayout = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
@@ -56,14 +64,20 @@ class MainActivity : Activity() {
                 javaScriptEnabled = true
                 domStorageEnabled = true
                 databaseEnabled = true
+
                 mediaPlaybackRequiresUserGesture = false
+
                 loadsImagesAutomatically = true
                 javaScriptCanOpenWindowsAutomatically = true
+
                 setSupportMultipleWindows(false)
+
                 useWideViewPort = true
                 loadWithOverviewMode = true
+
                 builtInZoomControls = false
                 displayZoomControls = false
+
                 cacheMode = WebSettings.LOAD_DEFAULT
             }
 
@@ -73,7 +87,9 @@ class MainActivity : Activity() {
                     view: WebView?,
                     request: WebResourceRequest?
                 ): Boolean {
+
                     val scheme = request?.url?.scheme
+
                     return scheme != "https" && scheme != "http"
                 }
 
@@ -81,9 +97,15 @@ class MainActivity : Activity() {
                     view: WebView?,
                     url: String?
                 ) {
+
                     super.onPageFinished(view, url)
 
-                    view?.evaluateJavascript(autoPlayScript, null)
+                    view?.evaluateJavascript(
+                        playerScript,
+                        null
+                    )
+
+                    activateFullscreen()
                 }
             }
 
@@ -93,6 +115,7 @@ class MainActivity : Activity() {
                     view: View,
                     callback: CustomViewCallback
                 ) {
+
                     if (fullscreenView != null) {
                         callback.onCustomViewHidden()
                         return
@@ -111,26 +134,23 @@ class MainActivity : Activity() {
                         )
                     )
 
-                    hideSystemBars()
+                    activateFullscreen()
                 }
 
                 override fun onHideCustomView() {
-                    fullscreenView = null
+                    exitPlayerFullscreen()
+                }
 
-                    rootLayout.removeAllViews()
+                override fun onConsoleMessage(
+                    consoleMessage: ConsoleMessage
+                ): Boolean {
 
-                    rootLayout.addView(
-                        webView,
-                        FrameLayout.LayoutParams(
-                            FrameLayout.LayoutParams.MATCH_PARENT,
-                            FrameLayout.LayoutParams.MATCH_PARENT
-                        )
+                    android.util.Log.d(
+                        "JW_ASSISTIR_TV",
+                        consoleMessage.message()
                     )
 
-                    fullscreenCallback?.onCustomViewHidden()
-                    fullscreenCallback = null
-
-                    hideSystemBars()
+                    return true
                 }
             }
         }
@@ -145,17 +165,53 @@ class MainActivity : Activity() {
 
         setContentView(rootLayout)
 
-        // Sempre começa diretamente na página de vídeos.
+        // Sempre começa diretamente na biblioteca de vídeos.
         webView.loadUrl(homeUrl)
     }
 
-    private val autoPlayScript = """
+    private fun exitPlayerFullscreen() {
+
+        if (fullscreenView == null) return
+
+        fullscreenView = null
+
+        rootLayout.removeAllViews()
+
+        rootLayout.addView(
+            webView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        val callback = fullscreenCallback
+        fullscreenCallback = null
+
+        callback?.onCustomViewHidden()
+
+        activateFullscreen()
+    }
+
+    /*
+     * Identifica o player e tenta ampliar somente o vídeo.
+     *
+     * Se for HTML5, amplia o próprio vídeo.
+     * Se for iframe, amplia o quadro incorporado.
+     *
+     * O conteúdo interno de um iframe de outro domínio não pode
+     * ser controlado diretamente pela página principal.
+     */
+
+    private val playerScript = """
         (function() {
 
-            if (window.jwTvAutomationStarted) return;
-            window.jwTvAutomationStarted = true;
+            if (window.__jwAssistirTVStarted) return;
 
-            let clicked = false;
+            window.__jwAssistirTVStarted = true;
+
+            var buttonClicked = false;
+            var expanded = false;
 
             function normalize(text) {
                 return (text || '')
@@ -164,22 +220,35 @@ class MainActivity : Activity() {
                     .toLowerCase();
             }
 
-            function findPlayButton() {
+            function isVisible(el) {
 
-                if (clicked) return;
+                if (!el) return false;
 
-                const elements = Array.from(
+                var rect = el.getBoundingClientRect();
+                var style = window.getComputedStyle(el);
+
+                return rect.width > 100 &&
+                       rect.height > 70 &&
+                       style.display !== 'none' &&
+                       style.visibility !== 'hidden';
+            }
+
+            // Procura o botão Assistir agora.
+            function clickWatchNow() {
+
+                if (buttonClicked) return;
+
+                var elements = Array.from(
                     document.querySelectorAll(
-                        'a, button, [role="button"], input[type="button"]'
+                        'a, button, [role="button"]'
                     )
                 );
 
-                const target = elements.find(function(el) {
+                var target = elements.find(function(el) {
 
-                    const text = normalize(
+                    var text = normalize(
                         el.innerText ||
                         el.textContent ||
-                        el.value ||
                         el.getAttribute('aria-label')
                     );
 
@@ -187,47 +256,248 @@ class MainActivity : Activity() {
                 });
 
                 if (target) {
-                    clicked = true;
+
+                    buttonClicked = true;
+
                     target.click();
 
-                    console.log('JW TV: botão Assistir agora acionado.');
+                    console.log(
+                        'JW TV: Assistir agora acionado.'
+                    );
                 }
             }
 
-            // Procura o botão assim que a página abre.
-            findPlayButton();
+            // Coloca um elemento na tela inteira.
+            function expandElement(el, isVideo) {
 
-            // Observa elementos que aparecem depois do carregamento.
-            const observer = new MutationObserver(function() {
-                findPlayButton();
-            });
+                if (!el || expanded || !isVisible(el)) return;
+
+                expanded = true;
+
+                document.documentElement.style.setProperty(
+                    'background', '#000', 'important'
+                );
+
+                document.documentElement.style.setProperty(
+                    'overflow', 'hidden', 'important'
+                );
+
+                document.body.style.setProperty(
+                    'background', '#000', 'important'
+                );
+
+                document.body.style.setProperty(
+                    'overflow', 'hidden', 'important'
+                );
+
+                document.body.style.setProperty(
+                    'margin', '0', 'important'
+                );
+
+                el.style.setProperty(
+                    'position', 'fixed', 'important'
+                );
+
+                el.style.setProperty(
+                    'top', '0', 'important'
+                );
+
+                el.style.setProperty(
+                    'left', '0', 'important'
+                );
+
+                el.style.setProperty(
+                    'width', '100vw', 'important'
+                );
+
+                el.style.setProperty(
+                    'height', '100vh', 'important'
+                );
+
+                el.style.setProperty(
+                    'max-width', '100vw', 'important'
+                );
+
+                el.style.setProperty(
+                    'max-height', '100vh', 'important'
+                );
+
+                el.style.setProperty(
+                    'margin', '0', 'important'
+                );
+
+                el.style.setProperty(
+                    'padding', '0', 'important'
+                );
+
+                el.style.setProperty(
+                    'border', '0', 'important'
+                );
+
+                el.style.setProperty(
+                    'z-index', '2147483647', 'important'
+                );
+
+                el.style.setProperty(
+                    'background', '#000', 'important'
+                );
+
+                if (isVideo) {
+
+                    el.setAttribute('controls', 'true');
+
+                    el.style.setProperty(
+                        'object-fit', 'contain', 'important'
+                    );
+
+                    el.style.setProperty(
+                        'display', 'block', 'important'
+                    );
+                }
+
+                console.log(
+                    'JW TV: player ampliado para a tela.'
+                );
+
+                // Solicitação nativa de tela cheia.
+                // Pode ser bloqueada se não houver gesto do usuário.
+                try {
+
+                    if (el.requestFullscreen) {
+
+                        var result = el.requestFullscreen();
+
+                        if (result && result.catch) {
+                            result.catch(function(error) {
+                                console.log(
+                                    'Fullscreen nativo não autorizado.'
+                                );
+                            });
+                        }
+                    }
+
+                } catch(error) {
+                    console.log(error);
+                }
+            }
+
+            function findPlayer() {
+
+                if (expanded) return;
+
+                // Primeiro: vídeos HTML5.
+                var videos = Array.from(
+                    document.querySelectorAll('video')
+                );
+
+                var playing = videos.find(function(video) {
+                    return !video.paused && isVisible(video);
+                });
+
+                if (playing) {
+                    expandElement(playing, true);
+                    return;
+                }
+
+                var visibleVideo = videos.find(isVisible);
+
+                if (visibleVideo) {
+                    expandElement(visibleVideo, true);
+                    return;
+                }
+
+                // Segundo: iframes de vídeo.
+                var frames = Array.from(
+                    document.querySelectorAll('iframe')
+                ).filter(isVisible);
+
+                if (frames.length === 0) return;
+
+                frames.sort(function(a, b) {
+
+                    var ar = a.getBoundingClientRect();
+                    var br = b.getBoundingClientRect();
+
+                    return (br.width * br.height) -
+                           (ar.width * ar.height);
+                });
+
+                var frame = frames.find(function(el) {
+
+                    var info = normalize(
+                        (el.src || '') + ' ' +
+                        (el.title || '') + ' ' +
+                        (el.getAttribute('aria-label') || '')
+                    );
+
+                    return /video|player|media|watch|stream|jwplayer/.test(info);
+                });
+
+                // Se o botão já foi acionado e existe um único
+                // quadro incorporado visível, tenta ampliá-lo.
+                if (!frame && buttonClicked && frames.length === 1) {
+                    frame = frames[0];
+                }
+
+                if (frame) {
+                    expandElement(frame, false);
+                }
+            }
+
+            function scan() {
+
+                clickWatchNow();
+
+                findPlayer();
+            }
+
+            scan();
+
+            var observer = new MutationObserver(scan);
 
             observer.observe(document.documentElement, {
                 childList: true,
-                subtree: true
+                subtree: true,
+                attributes: true
             });
 
-            const timer = setInterval(function() {
+            setInterval(scan, 700);
 
-                findPlayButton();
+            // Detecta início da reprodução de vídeos HTML5.
+            document.addEventListener(
+                'playing',
+                function(event) {
 
-                if (clicked) {
-                    clearInterval(timer);
-                    observer.disconnect();
-                }
+                    if (
+                        event.target &&
+                        event.target.tagName === 'VIDEO'
+                    ) {
+                        expanded = false;
 
-            }, 500);
+                        expandElement(
+                            event.target,
+                            true
+                        );
+                    }
+                },
+                true
+            );
 
         })();
     """.trimIndent()
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+
+        if (hasFocus) {
+            activateFullscreen()
+        }
+    }
+
     override fun onBackPressed() {
 
         if (fullscreenView != null) {
-            webView.evaluateJavascript(
-                "if (document.fullscreenElement) document.exitFullscreen();",
-                null
-            )
+            exitPlayerFullscreen()
             return
         }
 
@@ -244,30 +514,15 @@ class MainActivity : Activity() {
     ): Boolean {
 
         if (keyCode == KeyEvent.KEYCODE_BACK) {
-
-            if (fullscreenView != null) {
-                onBackPressed()
-                return true
-            }
-
-            if (::webView.isInitialized && webView.canGoBack()) {
-                webView.goBack()
-                return true
-            }
+            onBackPressed()
+            return true
         }
 
         return super.onKeyDown(keyCode, event)
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-
-        if (hasFocus) {
-            hideSystemBars()
-        }
-    }
-
     override fun onDestroy() {
+
         if (::webView.isInitialized) {
             webView.stopLoading()
             webView.destroy()
